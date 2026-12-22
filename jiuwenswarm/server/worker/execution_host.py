@@ -1221,6 +1221,13 @@ class WorkerExecutionHost(ExecutionRequests, ManagementFacade):
         except BaseException as exc:  # preserve cancellation until host cleanup
             runtime_close_error = exc
         try:
+            from jiuwenswarm.extensions.meeting.meeting_manager import close_server_meeting_manager
+
+            await close_server_meeting_manager()
+        except BaseException as exc:  # preserve cancellation until host cleanup
+            if runtime_close_error is None:
+                runtime_close_error = exc
+        try:
             await closing_runtime.close()
             runtime_close_completed = True
             policy_evolution = sys.modules.get("jiuwenswarm.server.runtime.moa_policy_evolution")

@@ -652,6 +652,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [S_02_clip-order-video-references](jiuwenswarm/server/runtime/designer/S_02_clip-order-video-references.md) | S | 镜头顺序与视频参考的边界 | Huang, Zeyu | — |
+| [S_02_meeting-lifecycle](jiuwenswarm/agents/harness/team/S_02_meeting-lifecycle.md) | S | Team meeting lifecycle and publication scope | unknown | — |
 <a id="module-symphony-integration"></a>
 
 ## symphony-integration

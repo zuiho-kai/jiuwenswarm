@@ -133,9 +133,42 @@ MODEL_ANOMALY_DETECTION = "swarm.model_anomaly_detection"
 PLUGIN_RAILS = "swarm.plugin_rails"
 SKILL_RETRIEVAL_PROMPT = "swarm.skill_retrieval_prompt"
 SYMPHONY_ORCHESTRATION_PROMPT = "swarm.symphony_orchestration_prompt"
+MEETING_PARTICIPANT = "swarm.meeting_participant"
 HEARTBEAT = "swarm.heartbeat"
 SESSION_MESSAGING_ROUTE = "swarm.session_messaging_route"
 TEAM_LEADER_TRACE_NAME = "swarm.team_leader_trace_name"
+
+
+@harness_element(
+    kind=ElementKind.RAIL,
+    name=MEETING_PARTICIPANT,
+    description="Native Team meeting guidance and controls, gated by the active host consumer.",
+)
+def build_meeting_participant(params: dict[str, Any], context: SwarmBuildContext) -> Any:
+    from functools import partial
+
+    from openjiuwen.agent_teams.tools.locales import make_translator
+    from openjiuwen.agent_teams.tools.tool_member import ListMembersTool
+
+    from jiuwenswarm.extensions.meeting.meeting_manager import get_active_publication
+    from jiuwenswarm.extensions.meeting.messages import create_meeting_message_tool
+    from jiuwenswarm.extensions.meeting.participants import MeetingParticipantRail
+
+    del params
+    backend = get_team_backend(context)
+    if (
+        getattr(context, "role", "") not in {"leader", "teammate"}
+        or backend is None
+        or not context.session_id or not context.member_name
+    ):
+        return None
+    return MeetingParticipantRail(
+        context.session_id, backend.team_name, context.member_name,
+        language=context.language or "en",
+        roster_tool=ListMembersTool(backend, make_translator(context.language or "en")),
+        create_send_tool=partial(create_meeting_message_tool, backend, language=context.language or "en"),
+        resolve_session=get_active_publication,
+    )
 
 
 @harness_element(kind=ElementKind.RAIL, name=TEAM_LEADER_TRACE_NAME,
@@ -751,6 +784,7 @@ __all__ = [
     "PLUGIN_RAILS",
     "SKILL_RETRIEVAL_PROMPT",
     "SYMPHONY_ORCHESTRATION_PROMPT",
+    "MEETING_PARTICIPANT",
     "HEARTBEAT",
     "SESSION_MESSAGING_ROUTE",
     "TEAM_LEADER_TRACE_NAME",

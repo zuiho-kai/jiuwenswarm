@@ -16,6 +16,15 @@ files:
   - jiuwenswarm/common/i18n/catalog/zh.yaml
   - tests/unit_tests/test_meeting_grant_driver.py
   - tests/unit_tests/test_meeting_tool_rendering.py
+  - jiuwenswarm/extensions/meeting/participants.py
+  - jiuwenswarm/extensions/meeting/meeting_manager.py
+  - jiuwenswarm/agents/swarm/config_specs.py
+  - jiuwenswarm/agents/swarm/providers/member_rails.py
+  - jiuwenswarm/agents/swarm/registry.py
+  - jiuwenswarm/agents/harness/team/team_manager.py
+  - jiuwenswarm/server/worker/execution_host.py
+  - tests/unit_tests/test_meeting_participants.py
+  - tests/unit_tests/test_meeting_lifecycle.py
 designs: []
 design_note: Component extracted from the existing meeting implementation; no separate D document.
 ---
@@ -64,3 +73,19 @@ The complete component and review follow-up were carried onto upstream develop `
 PR #16475 suggested validating every addressed-member state after trimming and deduplicating the names, and simplifying the nested interruption condition in consumer detachment. The tool now rejects unavailable, disabled, out-of-scope, or invalid member state with a bilingual error before changing the priority list or notifying the consumer. The detachment predicate retains its original short-circuit and acknowledgement order.
 
 Five additional test cases verify normalized names, deduplication, input validation, and rejection without side effects for unavailable, unknown, mismatched, and disabled member states. The four targeted test modules passed with **90 tests** using the exact pinned Core `22d431aa305966a8c6366185986198e8f4e1cf12`. A short Windows pytest temporary root (`--basetemp` set to a short directory under the repository root) accommodated the existing group-history fixture paths.
+
+## Native Team lifecycle (2026-12-22)
+
+The next component builds on the replacement publication branch at `4dd3c9845f`. It ports the participant and lifecycle logic from `6308fb5db8` using the existing injected playback contract. The [lifecycle spec](../specs/jiuwenswarm/agents/harness/team/S_02_meeting-lifecycle.md) covers activation, ownership, text delivery and shutdown. Native roster tools remain in place to preserve permissions and avoid removing them during cleanup. Failed consumer attachment leaves publication unavailable.
+
+Browser and Gateway routes, member voice assignment, microphone integration, UI and live playback verification remain separate. The host component introduces no new Web control.
+
+### Verification
+
+On Windows with Python 3.13 and pinned Core `22d431aa305966a8c6366185986198e8f4e1cf12`, 225 tests passed. The lifecycle cases use a real Team database and simulated playback. They cover creation defaults, consumer gating, owner and lease validation, queue priority, text draining, startup cancellation, cleanup retry, runtime replacement and the next grant after replacement. The participant cases exercise the Core ability manager, prompt builder and Swarm provider. No live model or browser was used.
+
+```powershell
+python -m pytest -q -o addopts='' -o log_cli=false --asyncio-mode=auto --basetemp=../mtf tests/unit_tests/test_meeting_lifecycle.py tests/unit_tests/test_meeting_participants.py tests/unit_tests/test_meeting_tool_rendering.py tests/unit_tests/test_meeting_grant_driver.py tests/unit_tests/common/test_i18n_translate.py tests/unit_tests/common/test_i18n_language_defaults.py tests/unit_tests/agents/swarm/test_swarm_member_rails.py tests/unit_tests/agentserver/test_team_manager_registry.py tests/unit_tests/agentserver/test_worker_execution_host.py
+```
+
+The repository-wide documentation check reported the same 71 findings on the publication base and lifecycle candidate. Only the generated index changes for the two meeting documents were retained.

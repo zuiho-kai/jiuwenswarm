@@ -42,6 +42,7 @@ from jiuwenswarm.agents.harness.team.round_completion import TeamRoundCompletion
 from jiuwenswarm.common.log_preview import preview_text
 from jiuwenswarm.common.paths import get_trace_dir
 from jiuwenswarm.common.team_mcp_auth import TeamMcpTurn, current_team_mcp_turn
+from jiuwenswarm.extensions.meeting.meeting_manager import stop_meeting_runtime, team_runtime_ready
 
 configure_agent_teams_home()
 
@@ -1604,6 +1605,7 @@ class TeamManager:
             if not self.is_round_owner(session_id, request_id):
                 return False
             team_name = self._resolve_session_team_name(session_id)
+            await stop_meeting_runtime(session_id)
             if team_name:
                 try:
                     await Runner.stop_agent_team(
@@ -3846,6 +3848,7 @@ class TeamManager:
             return False
 
         self._runner_team_agents[session_id] = team_agent
+        await team_runtime_ready(self, session_id)
 
         if not self._is_distributed_mode(get_config()):
             return False
@@ -4010,6 +4013,7 @@ class TeamManager:
         finalize_workflows: bool = True,
         workflow_disposition: Literal["stop", "pause"] = "stop",
     ) -> None:
+        await stop_meeting_runtime(session_id)
         await self._cancel_team_evolution_watcher(session_id)
 
         stream_task = self._stream_tasks.pop(session_id, None)
@@ -4248,6 +4252,7 @@ class TeamManager:
         Returns:
             True if stop was successful, False otherwise
         """
+        await stop_meeting_runtime(session_id)
         try:
             result = await Runner.stop_agent_team(
                 team_name=team_name,
