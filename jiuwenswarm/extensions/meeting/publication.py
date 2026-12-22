@@ -241,6 +241,9 @@ class MeetingPublicationRail(DeepAgentRail):
             self._tools[_MEETING_GROUP_SEND] = _ScopedTool(
                 self._create_send_tool(group_source), self,
             )
+        # Preserve an existing roster tool, including earlier permission filters.
+        if agent.ability_manager.get("list_members") is not None:
+            self._tools.pop("list_members", None)
         self._agent = agent
         self.system_prompt_builder = builder
         for tool in self._tools.values():
@@ -248,6 +251,14 @@ class MeetingPublicationRail(DeepAgentRail):
         builder.add_section(build_meeting_role_section(
             leader=self._leader, can_interrupt="meeting_interrupt_speech" in self._tools,
         ))
+
+    def owns_tool(self, name: str) -> bool:
+        """Identify meeting tools added after the model tool list was built."""
+        return name in self._tools
+
+    def close(self) -> None:
+        """Remove this policy from its member runtime."""
+        self.uninit(self._agent)
 
     def uninit(self, agent: Any) -> None:
         self.active = False
@@ -376,8 +387,7 @@ async def create_meeting_publication_rail(
 ) -> MeetingPublicationRail:
     """Prepare one trusted native member; caller owns installation and removal.
 
-    Startup does not call this yet: a grant driver and playback consumer must
-    exist before live agents can be switched to queued publication.
+    The participant rail installs this only for a host-enabled publication session.
     """
     state = await coordinator.for_member(member_name).get_state()
     if state is None or not state.enabled:
