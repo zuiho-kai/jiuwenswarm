@@ -127,8 +127,14 @@ async def transcribe_audio(
     return "。".join(transcripts)
 
 
-async def synthesize_speech(text: str) -> tuple[bytes, str, str]:
+async def synthesize_speech(
+    text: str, *, member_voice: str | None = None, expected_model: str | None = None,
+) -> tuple[bytes, str, str]:
     endpoint, api_key, model, voice = tts_model_config()
+    if expected_model is not None and expected_model != model:
+        raise RuntimeError("TTS model changed during playback")
+    if member_voice is not None:
+        voice = member_voice
     if not endpoint or not model:
         raise RuntimeError("请配置 VOICE_TTS_ENDPOINT 和 VOICE_TTS_MODEL")
     payload: dict[str, Any] = {

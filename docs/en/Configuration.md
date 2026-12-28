@@ -556,7 +556,7 @@ These are **conceptual** paths in the main configuration for cross-reference wit
 | Item (conceptual path) | Description | Typical default |
 | --- | --- | --- |
 | `preferred_language` | UI language | `zh` |
-| `experimental.team_meeting_enabled` | Enable Team meeting events and queue recovery. Messages can be delivered as text without a playback consumer. This setting does not enable microphone capture or browser audio. | `false` |
+| `experimental.team_meeting_enabled` | Enable meeting events, queue recovery and the Team audio button. Playback starts only when you select the button. | `false` |
 | `experimental.team_meeting_default_enabled` | Start a meeting when a new Team is created. Requires `team_meeting_enabled`. Existing Teams keep their saved state. | `false` |
 | `models.*.model_client_config.timeout` | Model request timeout (seconds) | `1800` |
 | `models.*.model_client_config.verify_ssl` | Verify SSL | `false` |
@@ -568,6 +568,24 @@ These are **conceptual** paths in the main configuration for cross-reference wit
 | `react.context_engine_config.round_level_compressor_config.keep_recent_messages` | Round-level compression: number of recent messages to keep | `4` |
 
 <a id="dotenv-configuration"></a>
+
+#### Team meeting audio
+
+Set `experimental.team_meeting_enabled` to `true` before starting the Team. Configure `VOICE_TTS_ENDPOINT` and `VOICE_TTS_MODEL` for the Gateway's HTTP speech service, plus `VOICE_API_KEY` if required. Set `VOICE_TTS_VOICE` to a compatible catalog voice ID to choose the Leader's voice.
+
+Create `voice_catalog.yaml` in the AgentServer configuration directory (normally `~/.jiuwenswarm/config/`). Replace the example IDs with voices supported by your model. An optional `models` list restricts a voice to specific model names.
+
+```yaml
+voices:
+  - name: Anna
+    voice_id: provider-anna
+    languages: [en, zh-CN]
+  - name: Alex
+    voice_id: provider-alex
+    languages: [en, zh-CN]
+```
+
+In a running native Team on the WebSocket client, select **Start meeting audio** beside the composer. The Leader gets the first compatible voice by default. Other members get unused voices first, then the least used voice. Select **Stop meeting audio** to release playback and return to text. Microphone input is separate. Team plan mode and remote members are unsupported.
 
 ### 10.2 Runtime parameters outside the Configuration page
 

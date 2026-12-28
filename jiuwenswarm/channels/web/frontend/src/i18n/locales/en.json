@@ -1,4 +1,12 @@
 {
+  "meetingPlayback": {
+    "start": "Start meeting audio",
+    "starting": "Starting meeting audio…",
+    "stop": "Stop meeting audio",
+    "speaker": "Stop meeting audio · {{speaker}} ({{voice}})",
+    "failed": "Meeting audio is unavailable. Check that the Team is running and the speech model and voice catalog are configured.",
+    "skipped": "Couldn’t play this turn. The meeting will continue."
+  },
   "chatParams": {
     "invalid": "Custom chat parameters are invalid or exceed the limit.",
     "denied": "An extension rejected this chat request: {{reason}}",

@@ -19,10 +19,12 @@ from openjiuwen.agent_teams.schema.events import TeamEvent, TeamTopic
 
 from jiuwenswarm.common.config import get_config
 from jiuwenswarm.common.utils import mask_sensitive
+from jiuwenswarm.common.voice_matching import MemberVoiceRegistry
 
 from .grant_driver import MeetingGrantDriver, MeetingPlaybackConsumer
 from .messages import publish_message
 from .participants import MeetingPublicationSession
+from .playback import BrowserPlaybackConsumer
 
 if TYPE_CHECKING:
     from openjiuwen.agent_teams.tools.team import TeamBackend
@@ -50,6 +52,7 @@ class _Meeting:
     retiring: bool = False
     activation_error: str | None = None
     cleanup_error: str | None = None
+    voices: MemberVoiceRegistry | None = None
 
 
 def _meeting_enabled() -> bool:
@@ -136,6 +139,54 @@ class MeetingManager:
             on_interrupt=lambda member, token: driver.interrupt(token, leader=member),
         )
 
+    async def open_browser_playback(
+        self, session_id: str, owner_id: str, startup_id: str, model: str, default_voice: str,
+    ) -> dict:
+        """Claim an existing Team and assign compatible voices before exposing its tools."""
+        if not owner_id or not startup_id or not model:
+            raise ValueError("Incomplete playback configuration")
+        await self.request_start(session_id, owner_id, startup_id)
+        try:
+            state = await self.start(session_id)
+            meeting_id = state.scope.meeting_id
+            async with self._lock:
+                meeting = self._require_publication_locked(session_id, meeting_id)
+                if (meeting.owner_id, meeting.startup_id) != (owner_id, startup_id) or meeting.driver is None:
+                    raise ValueError("Playback startup has expired")
+                driver = meeting.driver
+                voices = meeting.voices
+            leader = state.leader_member_name
+            if voices is None or voices.model != model or (
+                default_voice and voices.get_voice(leader).provider_voice_id != default_voice
+            ):
+                voices = await asyncio.to_thread(MemberVoiceRegistry, session_id, state.scope.team_name, model)
+                voices.assign_voice(leader, preference=default_voice or None)
+            members = await meeting.backend.db.member.get_team_members(state.scope.team_name)
+            voices.assign_roster((member.member_name for member in members), leader_id=leader)
+            consumer = BrowserPlaybackConsumer(driver, voices)
+            await self.enable_grant_driver(
+                session_id, meeting_id, consumer=consumer, owner_id=owner_id, startup_id=startup_id,
+            )
+            return {"meeting_id": meeting_id}
+        except BaseException:
+            await self.release(session_id, owner_id, startup_id)
+            raise
+
+    async def browser_playback(
+        self, session_id: str, owner_id: str, startup_id: str, meeting_id: str,
+    ) -> BrowserPlaybackConsumer:
+        """Resolve the owning route, including stop receipts during Team teardown."""
+        async with self._lock:
+            meeting = self._sessions.get(session_id)
+            if (
+                not owner_id or not startup_id or meeting is None or meeting.driver is None
+                or (meeting.owner_id, meeting.startup_id) != (owner_id, startup_id)
+                or meeting.driver.coordinator.scope.meeting_id != meeting_id
+                or not isinstance(meeting.driver.consumer, BrowserPlaybackConsumer)
+            ):
+                raise ValueError("Unknown browser playback")
+            return meeting.driver.consumer
+
     async def enable_grant_driver(
         self, session_id: str, meeting_id: str, *, consumer: MeetingPlaybackConsumer,
         owner_id: str, startup_id: str | None = None,
@@ -159,7 +210,11 @@ class MeetingManager:
             publication = meeting.publication
             if publication is None or publication.closed:
                 publication = await self._prepare_publication_locked(session_id, meeting)
+            if isinstance(consumer, BrowserPlaybackConsumer) and consumer.driver is not driver:
+                raise ValueError("Playback runtime has changed")
             await driver.attach_consumer(consumer)
+            if isinstance(consumer, BrowserPlaybackConsumer):
+                meeting.voices = consumer.voices
             meeting.publication = publication
             return driver
 
@@ -686,6 +741,7 @@ class MeetingManager:
 
     async def release(
         self, session_id: str, owner_id: str, startup_id: str | None = None,
+        *, transport_closed: bool = False,
     ) -> bool:
         """Connection/page teardown: stop media and disable the Team meeting."""
         if not owner_id:
@@ -704,6 +760,12 @@ class MeetingManager:
                 logger.warning("Meeting release rejected: session_id=%s startup_id=%s phase=%s reason=startup_mismatch",
                                session_id, startup_id, meeting.phase)
                 return False
+            if transport_closed and meeting.driver is not None:
+                consumer = meeting.driver.consumer
+                if isinstance(consumer, BrowserPlaybackConsumer):
+                    if not startup_id:
+                        raise ValueError("Startup identity required for browser teardown")
+                    meeting.driver.abandon_transport(consumer)
             task = self._release_locked(session_id, meeting)
         if task is not None:
             await asyncio.shield(task)

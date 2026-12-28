@@ -1,4 +1,12 @@
 {
+  "meetingPlayback": {
+    "start": "开启会议语音",
+    "starting": "正在开启会议语音…",
+    "stop": "停止会议语音",
+    "speaker": "停止会议语音 · {{speaker}}（{{voice}}）",
+    "failed": "会议语音不可用。请确认团队正在运行，并检查语音合成模型和音色目录配置。",
+    "skipped": "本次发言无法播放，会议将继续。"
+  },
   "chatParams": {
     "invalid": "聊天自定义参数格式错误或超过限制。",
     "denied": "扩展拒绝了本次聊天请求：{{reason}}",

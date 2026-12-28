@@ -2112,6 +2112,7 @@ async def config_get_handler(
             "true" if trajectory_cfg.get("diagnosis_enabled", False) else "false"
         )
         experimental_cfg = raw.get("experimental") or {}
+        payload["team_meeting_enabled"] = "true" if experimental_cfg.get("team_meeting_enabled") is True else "false"
         payload["team_message_delivery_enabled"] = (
             "true" if experimental_cfg.get("team_message_delivery_enabled", False) else "false"
         )

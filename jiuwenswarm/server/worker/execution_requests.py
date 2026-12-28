@@ -594,6 +594,18 @@ class ExecutionRequests:
                         )
                     return
 
+            if request.req_method == ReqMethod.MEETING_PLAYBACK:
+                from jiuwenswarm.extensions.meeting.playback_rpc import handle_playback
+
+                ok, payload = await handle_playback(request.session_id, request.params)
+                response = AgentResponse(
+                    request_id=request.request_id, channel_id=request.channel_id, ok=ok,
+                    payload=payload, metadata=request.metadata, agent_ref=request.agent_ref,
+                )
+                async with send_lock:
+                    await self.services.send(ws, self.services.encode_response(response, response_id=request.request_id))
+                return
+
             if await self._dispatch_gateway_adapter_request(ws, request, send_lock):
                 return
 

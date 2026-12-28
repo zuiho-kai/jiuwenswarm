@@ -225,6 +225,20 @@ async def test_transcribe_audio_uses_audio_endpoint_for_sensevoice(monkeypatch) 
 
 
 @pytest.mark.asyncio
+async def test_member_voice_applies_to_one_synthesis_only(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(speech, "tts_model_config", lambda: ("https://example.invalid", "", "m", "default"))
+    monkeypatch.setattr(
+        speech.httpx, "AsyncClient", _recording_http_client(calls, _FakeHttpResponse(content=b"audio")),
+    )
+    await speech.synthesize_speech("first", member_voice="anna", expected_model="m")
+    await speech.synthesize_speech("second")
+    assert [call["json"]["voice"] for call in calls if "json" in call] == ["anna", "default"]
+    with pytest.raises(RuntimeError, match="model changed"):
+        await speech.synthesize_speech("third", member_voice="anna", expected_model="other")
+
+
+@pytest.mark.asyncio
 async def test_synthesize_speech_uses_openai_tts(monkeypatch) -> None:
     calls = []
 

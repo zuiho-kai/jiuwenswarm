@@ -112,6 +112,7 @@ import {
   shouldMarkCronUnreadFromFinal,
 } from '../features/cron/cronUnreadFallback';
 import { createStreamDeltaBatcher } from '../services/streamDeltaBatcher';
+import { meetingOwnsAudio } from '../features/teamMeeting/playback';
 import {
   fetchTtsAudio,
   playAudioBase64,
@@ -1441,6 +1442,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
 
   const handleTtsPlayback = useCallback(
     (sessionId: string, messageId: string, content: string) => {
+      if (meetingOwnsAudio(sessionId)) return;
       const sanitized = sanitizeTtsText(content);
       if (!sanitized || sanitized.startsWith('[任务已中断]')) {
         return;
@@ -1454,7 +1456,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
       void (async () => {
         const versionAtStart = userInputVersionRef.current;
         const response = await fetchTtsAudio(sanitized);
-        if (!response?.success || !response.audio_base64) {
+        if (meetingOwnsAudio(sessionId) || !response?.success || !response.audio_base64) {
           return;
         }
 

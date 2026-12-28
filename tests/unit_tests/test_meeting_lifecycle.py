@@ -3,6 +3,7 @@
 """Team meeting acceptance scenarios with a real queue and an injected playback consumer."""
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -372,3 +373,171 @@ async def test_cleanup_failure_keeps_state_for_retry(meeting, monkeypatch):
     assert meeting.manager.publication_for_session(SESSION, TEAM) is None
     assert await meeting.manager.end(SESSION, meeting_id, "first")
     assert not (await meeting.manager.lifecycle_status(SESSION))["enabled"]
+
+
+@pytest_asyncio.fixture
+async def browser(meeting, tmp_path, monkeypatch):
+    from agent_gateway.extensions.sdk import ApplicationPluginServices
+    from agent_gateway.routing import e2a_proxy
+    from e2a.wire_codec import parse_agent_server_wire_unary
+
+    from jiuwenswarm.common import speech, voice_matching
+    from jiuwenswarm.common.e2a.agent_compat import e2a_to_agent_request
+    from jiuwenswarm.common.schema.message import ReqMethod
+    from jiuwenswarm.extensions.meeting.extension import MeetingApplicationPlugin
+    from jiuwenswarm.server.worker.execution_host import WorkerExecutionHost
+
+    monkeypatch.setattr(voice_matching, "get_config_dir", lambda: tmp_path)
+    voice_matching.save_voice_catalog("""
+voices:
+  - {name: Anna, voice_id: anna, languages: [en], models: [model]}
+  - {name: Boris, voice_id: boris, languages: [en], models: [model]}
+  - {name: Claire, voice_id: claire, languages: [en], models: [model]}
+""")
+    monkeypatch.setattr(speech, "tts_model_config", lambda: ("https://tts.invalid", "secret", "model", "claire"))
+    synthesize = AsyncMock(return_value=(b"audio", "audio/mpeg", "model"))
+    monkeypatch.setattr(speech, "synthesize_speech", synthesize)
+    monkeypatch.setattr(meeting_manager, "_server_manager", meeting.manager)
+
+    host = object.__new__(WorkerExecutionHost)
+
+    async def send_request(client, env, *, label, timeout_seconds):
+        request = e2a_to_agent_request(env)
+        assert request.user_id == "user"
+        assert request.req_method == ReqMethod.MEETING_PLAYBACK
+        sink = SimpleNamespace(send=AsyncMock())
+        await host.dispatch_parsed_request(sink, request, asyncio.Lock())
+        return parse_agent_server_wire_unary(json.loads(sink.send.call_args.args[0]))
+
+    monkeypatch.setattr(e2a_proxy, "send_agent_request_with_timeout", send_request)
+    events = asyncio.Queue()
+    ws = object()
+    channel = Mock(channel_id="web", send_response=AsyncMock())
+    channel.connection_user_id.return_value = "user"
+
+    async def send_event(target, event, payload):
+        assert target is ws and event == "meeting.playback"
+        events.put_nowait(payload)
+
+    channel.send_event = send_event
+    plugin = MeetingApplicationPlugin()
+    plugin.bind_web_channel(channel, ApplicationPluginServices(agent_client=Mock()))
+    handler = channel.register_method.call_args.args[1]
+
+    async def call(action, fields=None, *, target=ws, startup="browser"):
+        await handler(target, "rpc", {"action": action, "startup_id": startup, **(fields or {})}, SESSION)
+        return channel.send_response.call_args.kwargs
+
+    await meeting.create_team()
+    try:
+        yield SimpleNamespace(call=call, events=events, tts=synthesize, disconnect=lambda: plugin.disconnect(ws, ()))
+    finally:
+        await plugin.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_browser_plays_only_granted_member_summaries_and_validates_receipts(meeting, browser):
+    assert (await browser.call("open"))["ok"]
+    coordinator = await meeting.backend.get_meeting()
+    for speaker, voice in (("alice", "anna"), (LEADER, "claire"), ("bob", "boris"), ("alice", "anna")):
+        queued = await queue_reply(coordinator, speaker)
+        event = await asyncio.wait_for(browser.events.get(), 3)
+        assert event["speaker"] == speaker and event["kind"] == "speech"
+        assert "lease_token" not in event and "text" not in event
+        identity = {"playback_id": event["playback_id"]}
+        receipt = {**identity, "count": 1, "outcome": "completed"}
+        chunk = {**identity, "index": 0, "voice": "forged", "text": "injected"}
+        assert not (await browser.call("result", receipt))["ok"]
+        assert not (await browser.call("chunk", chunk, target=object()))["ok"]
+        assert not (await browser.call("chunk", chunk, startup="stale"))["ok"]
+        response = await browser.call("chunk", chunk)
+        assert response["payload"] == {"audio_base64": "YXVkaW8=", "audio_mime": "audio/mpeg"}
+        browser.tts.assert_awaited_with(f"Short reply from {speaker}", member_voice=voice, expected_model="model")
+        assert (await coordinator.get_speaker()).request_id == queued.request_id
+        assert not (await browser.call("result", {**receipt, "count": 0}))["ok"]
+        assert (await browser.call("result", receipt))["ok"]
+        assert await coordinator.get_speaker() is None
+        assert not (await browser.call("chunk", chunk))["ok"]
+    assert (await browser.call("close"))["ok"]
+    assert not (await coordinator.get_state()).enabled
+
+
+@pytest.mark.asyncio
+async def test_browser_disconnect_drains_synthesis_and_releases_lease(meeting, browser):
+    entered = asyncio.Event()
+
+    async def pending(text, *, member_voice, expected_model):
+        entered.set()
+        await asyncio.Event().wait()
+
+    browser.tts.side_effect = pending
+    assert (await browser.call("open"))["ok"]
+    coordinator = await meeting.backend.get_meeting()
+    await queue_reply(coordinator, "alice")
+    async with asyncio.timeout(5):
+        event = await browser.events.get()
+        task = asyncio.create_task(browser.call("chunk", {"playback_id": event["playback_id"], "index": 0}))
+        await entered.wait()
+        await browser.disconnect()
+        assert not (await task)["ok"]
+    assert await coordinator.get_speaker() is None
+    assert meeting.manager.publication_for_session(SESSION, TEAM) is None
+
+
+@pytest.mark.asyncio
+async def test_browser_catalog_mismatch_rolls_back_startup(meeting, browser, monkeypatch):
+    from jiuwenswarm.common import speech
+
+    with monkeypatch.context() as patch:
+        patch.setattr(speech, "tts_model_config", lambda: ("https://tts.invalid", "", "other", "anna"))
+        assert not (await browser.call("open"))["ok"]
+    assert meeting.manager.publication_for_session(SESSION, TEAM) is None
+    assert (await browser.call("open", startup="retry"))["ok"]
+
+
+@pytest.mark.asyncio
+async def test_browser_interrupt_waits_for_stop_and_failed_chunk_advances(meeting, browser):
+    assert (await browser.call("open"))["ok"]
+    coordinator = await meeting.backend.get_meeting()
+    publication = meeting.manager.publication_for_session(SESSION, TEAM)
+    async with asyncio.timeout(5):
+        await queue_reply(coordinator, "alice")
+        first = await browser.events.get()
+        speaker = await coordinator.get_speaker()
+        await queue_reply(coordinator, "bob")
+        interrupt = asyncio.create_task(publication.on_interrupt(LEADER, speaker.lease_token))
+        stop = await browser.events.get()
+        assert stop["kind"] == "interrupt" and stop["playback_id"] == first["playback_id"]
+        assert not (await browser.call("stopped", {"stop_id": "foreign"}))["ok"]
+        assert not interrupt.done()
+        assert (await browser.call("stopped", {"stop_id": stop["stop_id"]}))["ok"]
+        assert await interrupt
+        second = await browser.events.get()
+        assert second["speaker"] == "bob"
+        await queue_reply(coordinator, "carol")
+        failed = {"playback_id": second["playback_id"], "outcome": "failed", "count": 0}
+        assert (await browser.call("result", failed))["ok"]
+        assert (await browser.events.get())["speaker"] == "carol"
+
+
+@pytest.mark.asyncio
+async def test_browser_uses_ordered_chunks_and_detects_provider_changes(meeting, browser, monkeypatch):
+    from jiuwenswarm.common import speech
+
+    assert (await browser.call("open"))["ok"]
+    coordinator = await meeting.backend.get_meeting()
+    await coordinator.for_member("alice").enqueue_message(
+        "Written reply", speech_text="a" * 800 + "b", route=MeetingRoute(kind="broadcast"),
+    )
+    event = await asyncio.wait_for(browser.events.get(), 3)
+    assert event["chunk_count"] == 2
+    fields = {"playback_id": event["playback_id"]}
+    assert not (await browser.call("chunk", {**fields, "index": 1}))["ok"]
+    assert (await browser.call("chunk", {**fields, "index": 0}))["ok"]
+    browser.tts.assert_awaited_once_with("a" * 800, member_voice="anna", expected_model="model")
+    assert not (await browser.call("chunk", {**fields, "index": 0}))["ok"]
+    monkeypatch.setattr(speech, "tts_model_config", lambda: ("https://changed.invalid", "", "model", "anna"))
+    assert not (await browser.call("chunk", {**fields, "index": 1}))["ok"]
+    assert browser.tts.await_count == 1
+    assert (await browser.call("result", {**fields, "outcome": "failed", "count": 1}))["ok"]
+    assert await coordinator.get_speaker() is None

@@ -258,6 +258,7 @@ import { isImeCompositionKey } from './imeComposition';
 import { useTaskAsr } from '../../features/taskAsr/useTaskAsr';
 import { RecordingWaveform } from '../../features/taskAsr/RecordingWaveform';
 import { useTaskAsrEnabled } from '../../features/taskAsr/featureFlag';
+import { MeetingPlaybackButton } from './MeetingPlaybackButton';
 import { allowsInPlaceModeSwitch } from '../../features/sessionMode/inPlaceModeSwitch';
 import { isPromptSubmitInFlight, promptWaitsForModeSwitch } from '../../features/sessionMode/modeSwitchGate';
 import { getWebTransport } from '../../utils/env';
@@ -6042,6 +6043,15 @@ export const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function In
                 </button>}
                 {micTooltipNode}
 
+                {isTeamMode &&
+                  !organizationTeam &&
+                  transport === 'websocket' &&
+                  !planActive &&
+                  (workMode === 'work' || workMode === 'code') &&
+                  activeSessionId &&
+                  activeSessionId !== NEW_CONVERSATION_ID && (
+                    <MeetingPlaybackButton key={activeSessionId} sessionId={activeSessionId} />
+                  )}
                 <ApplicationPluginTaskInputActions
                   eligible={fullDuplexActionEligible && (!isTeamMode || isDesignLanding)}
                   hasTextDraft={hasTextDraft}
