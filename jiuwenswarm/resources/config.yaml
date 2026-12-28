@@ -735,6 +735,8 @@ trajectory_ui:
   discard_final_span_frames: true
 
 experimental:
+  team_meeting_enabled: false # Subscribe to Team meeting events and recover queued messages
+  team_meeting_default_enabled: false # Start meetings on Team creation when team_meeting_enabled is true
   team_message_delivery_enabled: false # Opt in to team message delivery, Jev routing and context merging
   acp_session_sidebar_enabled: false # Show the ACP session list in the personal Web sidebar
   team_organization_ui_enabled: false # Team Organization 多团队视图；关闭后新建团队不挂载 org 工具

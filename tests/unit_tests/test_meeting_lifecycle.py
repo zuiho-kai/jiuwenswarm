@@ -65,7 +65,9 @@ async def meeting(monkeypatch, tmp_path):
         consumer.speech_ready = AsyncMock(side_effect=speech.put)
         consumer.speech_error = AsyncMock()
         consumer.interrupt = AsyncMock()
-        return await manager.enable_grant_driver(SESSION, meeting_id, consumer=consumer)
+        return await manager.enable_grant_driver(
+            SESSION, meeting_id, consumer=consumer, owner_id=owner, startup_id=owner,
+        )
 
     try:
         await db.initialize()
@@ -177,12 +179,45 @@ async def test_leader_and_addressed_member_get_next_turns_without_preempting_spe
 
 
 @pytest.mark.asyncio
+async def test_reconnected_owner_rejects_delayed_playback_attachment(meeting):
+    await meeting.create_team()
+    manager = meeting.manager
+    state = await manager.start(SESSION)
+    meeting_id = state.scope.meeting_id
+    await manager.request_start(SESSION, "owner", "previous")
+    assert await manager.release(SESSION, "owner", "previous")
+    await manager.request_start(SESSION, "owner", "current")
+    assert (await manager.start(SESSION)).scope == state.scope
+
+    for owner, startup in (("other", "current"), ("owner", "previous"), ("owner", None)):
+        with pytest.raises(ValueError, match="owner"):
+            await manager.enable_grant_driver(
+                SESSION, meeting_id, consumer=Mock(), owner_id=owner, startup_id=startup,
+            )
+        assert manager.publication_for_session(SESSION, TEAM) is None
+
+    consumer = Mock(stop=AsyncMock())
+    driver = await manager.enable_grant_driver(
+        SESSION, meeting_id, consumer=consumer, owner_id="owner", startup_id="current",
+    )
+    assert driver.consumer is consumer
+    assert manager.publication_for_session(SESSION, TEAM) is not None
+
+
+@pytest.mark.asyncio
 async def test_consumer_and_owner_boundaries(meeting):
     await meeting.create_team()
     state = await meeting.manager.start(SESSION)
     assert meeting.manager.publication_for_session(SESSION, TEAM) is None
+    with pytest.raises(ValueError, match="owner"):
+        await meeting.manager.enable_grant_driver(
+            SESSION, state.scope.meeting_id, consumer=Mock(), owner_id="first",
+        )
+    await meeting.manager.request_start(SESSION, "first", "first")
     with pytest.raises(ValueError, match="playback consumer"):
-        await meeting.manager.enable_grant_driver(SESSION, state.scope.meeting_id, consumer=object())
+        await meeting.manager.enable_grant_driver(
+            SESSION, state.scope.meeting_id, consumer=object(), owner_id="first", startup_id="first",
+        )
     assert meeting.manager.publication_for_session(SESSION, TEAM) is None
     driver = await meeting.connect()
     publication = meeting.manager.publication_for_session(SESSION, TEAM)

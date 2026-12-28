@@ -89,3 +89,9 @@ python -m pytest -q -o addopts='' -o log_cli=false --asyncio-mode=auto --basetem
 ```
 
 The repository-wide documentation check reported the same 71 findings on the publication base and lifecycle candidate. Only the generated index changes for the two meeting documents were retained.
+
+### Playback ownership and configuration (2026-12-28)
+
+The lifecycle follow-up to #16475 now checks the connection and startup claim when attaching playback. A meeting can keep its ID across a release and restart, so the ID alone cannot distinguish a delayed consumer from the current one. Automatic startup leaves the meeting unclaimed until a connection requests ownership. Both experimental switches default to false in the configuration template and are documented in English and Chinese.
+
+The nine test modules above passed again on Windows with the pinned Core revision (226 passed). The reconnect case verifies that another owner, an earlier startup and an omitted startup cannot attach, followed by a successful attachment from the current startup. The tests use simulated playback. Browser audio, microphone capture and end-to-end voice verification remain open.

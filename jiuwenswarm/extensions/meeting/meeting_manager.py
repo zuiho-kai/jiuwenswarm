@@ -138,11 +138,15 @@ class MeetingManager:
 
     async def enable_grant_driver(
         self, session_id: str, meeting_id: str, *, consumer: MeetingPlaybackConsumer,
+        owner_id: str, startup_id: str | None = None,
     ) -> MeetingGrantDriver:
-        """Attach audio to the already running Team queue consumer."""
+        """Attach playback only for the connection and startup that claimed the meeting."""
 
         async with self._lock:
             meeting = self._require_publication_locked(session_id, meeting_id)
+            # A reconnect can reuse both the persisted meeting ID and the connection.
+            if not owner_id or meeting.owner_id != owner_id or meeting.startup_id != startup_id:
+                raise ValueError("Playback requires the current meeting owner and startup")
             if not await self._refresh_enabled_locked(meeting):
                 raise ValueError("Team meeting is no longer enabled")
             driver = meeting.driver

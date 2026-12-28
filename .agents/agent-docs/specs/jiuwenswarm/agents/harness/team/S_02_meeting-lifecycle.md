@@ -29,6 +29,8 @@ The Team and code member profiles include `swarm.meeting_participant`. Only nati
 
 ## Delivery and teardown
 
+Before attaching playback, the connection must claim the meeting with `request_start`. The host checks the owner and startup IDs under the same lock used to attach the consumer. An omitted startup ID matches only a claim made without one. A delayed attachment from a previous startup cannot activate publication after a reconnect, even when the meeting ID and connection are reused.
+
 The host wakes the grant driver on queue admission and reconciles pending or claimed work after runtime reload. Without playback, pending messages can be published as text. Playback receipts require the current owner, meeting, request, and lease.
 
 End disables new speech, allows the current utterance to finish and drains later messages as text. Release checks the owner and optional startup identity, detaches playback, and clears ownership. A failed cleanup remains retryable. Team teardown unsubscribes listeners and drains the worker before the backend closes. Server shutdown closes the shared manager.

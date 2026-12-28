@@ -556,6 +556,8 @@ These are **conceptual** paths in the main configuration for cross-reference wit
 | Item (conceptual path) | Description | Typical default |
 | --- | --- | --- |
 | `preferred_language` | UI language | `zh` |
+| `experimental.team_meeting_enabled` | Enable Team meeting events and queue recovery. Messages can be delivered as text without a playback consumer. This setting does not enable microphone capture or browser audio. | `false` |
+| `experimental.team_meeting_default_enabled` | Start a meeting when a new Team is created. Requires `team_meeting_enabled`. Existing Teams keep their saved state. | `false` |
 | `models.*.model_client_config.timeout` | Model request timeout (seconds) | `1800` |
 | `models.*.model_client_config.verify_ssl` | Verify SSL | `false` |
 | `models.*.model_config_obj.temperature` | Temperature | `0.95` |
